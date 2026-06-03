@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import type { BrowserWindow } from 'electron';
+import { debug, errMessage, warn } from '../log.js';
 import { IPC } from './channels.js';
 
 interface StepsWatcher {
@@ -29,7 +30,11 @@ const processedCount = new Map<string, number>();
 function sendStepsContent(win: BrowserWindow, taskId: string, stepsFile: string): void {
   if (win.isDestroyed()) return;
   const steps = readStepsFile(stepsFile);
-  console.warn('[steps.send]', taskId, 'len=', steps?.length ?? 'null');
+  debug('steps', 'send steps content', {
+    taskId,
+    stepsFile,
+    length: steps?.length ?? null,
+  });
   if (steps) applyTimestamps(steps, stepsFile, taskId);
   win.webContents.send(IPC.StepsContent, { taskId, steps });
 }
@@ -64,7 +69,11 @@ function applyTimestamps(steps: unknown[], stepsFile: string, taskId: string): v
   try {
     fs.writeFileSync(stepsFile, JSON.stringify(steps, null, 2), 'utf-8');
   } catch (err) {
-    console.warn('[steps] Failed to write back timestamps:', err);
+    warn('steps', 'failed to write back timestamps', {
+      taskId,
+      stepsFile,
+      err: errMessage(err),
+    });
   }
 }
 
@@ -77,7 +86,10 @@ function readStepsFile(stepsFile: string): unknown[] | null {
     return parsed as unknown[];
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') {
-      console.error('[steps] Failed to read steps file:', e);
+      warn('steps', 'failed to read steps file', {
+        stepsFile,
+        err: errMessage(e),
+      });
     }
     return null;
   }
@@ -124,7 +136,11 @@ function ensureStepsIgnored(worktreePath: string): void {
     const prefix = content.length > 0 && !content.endsWith('\n') ? '\n' : '';
     fs.appendFileSync(excludePath, `${prefix}${entry}\n`, 'utf-8');
   } catch (err) {
-    console.warn('Failed to update git exclude for steps:', err);
+    warn('steps', 'failed to update git exclude for steps', {
+      worktreePath,
+      excludePath,
+      err: errMessage(err),
+    });
   }
 }
 
@@ -157,7 +173,11 @@ export function startStepsWatcher(win: BrowserWindow, taskId: string, worktreePa
 
   // filename may be null on some platforms; if present, filter to steps.json only
   const onChange = (event: string, filename: string | Buffer | null) => {
-    console.warn('[steps.watch]', taskId, event, String(filename));
+    debug('steps', 'watch event', {
+      taskId,
+      event,
+      filename: filename === null ? null : String(filename),
+    });
     if (filename !== null && filename !== 'steps.json') return;
     const current = watchers.get(taskId);
     if (!current) return;
@@ -187,11 +207,19 @@ export function startStepsWatcher(win: BrowserWindow, taskId: string, worktreePa
         }
       });
       parentWatcher.on('error', (err) => {
-        console.warn(`Steps parent watcher error for ${worktreePath}:`, err);
+        warn('steps', 'parent watcher error', {
+          taskId,
+          worktreePath,
+          err: errMessage(err),
+        });
       });
       entry.fsWatcher = parentWatcher;
     } catch (err) {
-      console.warn(`Failed to watch worktree root ${worktreePath}:`, err);
+      warn('steps', 'failed to watch worktree root', {
+        taskId,
+        worktreePath,
+        err: errMessage(err),
+      });
     }
   }
 
@@ -212,12 +240,20 @@ function attachStepsDirWatcher(
   try {
     const watcher = fs.watch(entry.stepsDir, onChange);
     watcher.on('error', (err) => {
-      console.warn(`Steps watcher error for ${entry.stepsDir}:`, err);
+      warn('steps', 'watcher error', {
+        taskId,
+        stepsDir: entry.stepsDir,
+        err: errMessage(err),
+      });
     });
     entry.fsWatcher = watcher;
     watchers.set(taskId, entry);
   } catch (err) {
-    console.warn(`Failed to watch steps directory ${entry.stepsDir}:`, err);
+    warn('steps', 'failed to watch steps directory', {
+      taskId,
+      stepsDir: entry.stepsDir,
+      err: errMessage(err),
+    });
   }
 }
 
